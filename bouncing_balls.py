@@ -1,5 +1,5 @@
 """
-Bouncing Balls
+Bouncing Ball Simulation
 
 Models a ball thrown from a height that bounces along rough ground until it
 starts to roll, then animates it.
