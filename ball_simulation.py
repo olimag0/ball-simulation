@@ -9,6 +9,7 @@ Same model as ball_simulation.ipynb:
   - friction while sliding:  delta v_x = -mu (1 + e) v_y before
   - spin (solid sphere, I = 2/5 m R^2):  delta omega = 5/2 mu (1 + e) v_y before / R
   - friction stops once v_x = R * omega (the ball rolls)
+  - rolling resistance then slows it at C_rr * g until it stops
 
 Run with:  python ball_simulation.py
 """
@@ -67,7 +68,7 @@ def bounce(vx, omega, vy_before, R, F_r, R_c):
     return vx, omega
 
 
-def simulate(s, R, v, angle_deg, F_r, R_c):
+def simulate(s, R, v, angle_deg, F_r, R_c, C_rr):
     """
     Bounce by bounce, find when the ball starts to roll (same as the notebook).
     Returns a dictionary of results.
@@ -115,7 +116,40 @@ def simulate(s, R, v, angle_deg, F_r, R_c):
         slide_time = slip / (3.5 * F_r * g)
         slide_distance = current_vx * slide_time - 0.5 * F_r * g * slide_time**2
 
+    # --- coming to rest ---
+    # carry on through any bounces left (once rolling they don't change v_x),
+    # adding up the distance and time, until the bounces die away
+    rest_x = distance
+    rest_t = t_first
+    vx, w, vyb, vy = current_vx, current_omega, current_vy_before, current_vy
+    # time of the flights before the bounce where the loop stopped
+    for k in range(1, bounce_count):
+        rest_t += 2 * v_y_impact * R_c**k / g
+    while vy >= 0.01:
+        rest_x += vx * 2 * vy / g
+        rest_t += 2 * vy / g
+        vyb = vy
+        vx, w = bounce(vx, w, vyb, R, F_r, R_c)
+        vy = R_c * vyb
+
+    # any sliding left once it is on the ground
+    t_s = max(0.0, (vx - R * w) / (3.5 * F_r * g))
+    rest_x += vx * t_s - 0.5 * F_r * g * t_s**2
+    rest_t += t_s
+    roll_speed = vx - F_r * g * t_s
+
+    # rolling resistance slows it at C_rr g: stops after v / (C_rr g) seconds
+    # and v^2 / (2 C_rr g) metres (with C_rr = 0 it would roll forever)
+    if C_rr > 0:
+        rest_x += roll_speed**2 / (2 * C_rr * g)
+        rest_t += roll_speed / (C_rr * g)
+    else:
+        rest_x = rest_t = math.inf
+
     return {
+        "roll_speed": roll_speed,
+        "rest_distance": rest_x,
+        "rest_time": rest_t,
         "slide_time": slide_time,
         "slide_distance": slide_distance,
         "t_first": t_first,
@@ -130,10 +164,11 @@ def simulate(s, R, v, angle_deg, F_r, R_c):
     }
 
 
-def trajectory(s, R, v, angle_deg, F_r, R_c, dt=1 / 50, roll_time=1.5):
+def trajectory(s, R, v, angle_deg, F_r, R_c, C_rr, dt=1 / 50, rest_time=1.0):
     """
     The full motion for the animation: every bounce until they die away,
-    then any sliding left (constant friction) and a short roll.
+    then any sliding left (constant friction), then rolling until rolling
+    resistance stops it (and a moment at rest).
     Returns lists of time, x, y (centre of the ball) and the spin angle.
     """
     a_rad = math.radians(angle_deg)
@@ -181,9 +216,13 @@ def trajectory(s, R, v, angle_deg, F_r, R_c, dt=1 / 50, roll_time=1.5):
         if vy < 0.01:
             break
 
-    # after bouncing: slide (if not rolling yet), then roll at constant speed
+    # after bouncing: slide (if not rolling yet), then roll until it stops
     t_slide = max(0.0, (vx - R * omega) / (3.5 * F_r * g))
-    t_end = t + t_slide + roll_time
+    vx_roll = vx - F_r * g * t_slide
+    # rolling resistance: slows at a = C_rr g; with C_rr = 0, just show 3 s of rolling
+    a_roll = C_rr * g
+    t_roll = vx_roll / a_roll if a_roll > 0 else 3.0
+    t_end = t + t_slide + t_roll + rest_time
     x0, phi0, t0, vx0, w0 = x, phi, t, vx, omega
     alpha = 2.5 * F_r * g / R  # angular acceleration from friction while sliding
 
@@ -195,28 +234,29 @@ def trajectory(s, R, v, angle_deg, F_r, R_c, dt=1 / 50, roll_time=1.5):
             x = x0 + vx0 * tau - 0.5 * F_r * g * tau**2
             phi = phi0 - (w0 * tau + 0.5 * alpha * tau**2)
         else:
-            # rolling: no more friction, constant speed and v_x = R omega
-            vx_roll = vx0 - F_r * g * t_slide
+            # rolling: v_x = R omega, slowing at a_roll until it stops
             x_slide = x0 + vx0 * t_slide - 0.5 * F_r * g * t_slide**2
             phi_slide = phi0 - (w0 * t_slide + 0.5 * alpha * t_slide**2)
-            x = x_slide + vx_roll * (tau - t_slide)
-            phi = phi_slide - (vx_roll / R) * (tau - t_slide)
+            r = min(tau - t_slide, t_roll)  # time spent rolling (stops at t_roll)
+            rolled = vx_roll * r - 0.5 * a_roll * r**2
+            x = x_slide + rolled
+            phi = phi_slide - rolled / R
         y = 0.0
         record()
 
     return T, X, Y, PHI
 
 
-def animate(s, R, v, angle_deg, F_r, R_c, result, save_as=None, step=1):
+def animate(s, R, v, angle_deg, F_r, R_c, C_rr, result, save_as=None, step=1):
     """Two panels: the whole path on top, and a close-up following the ball."""
-    T, X, Y, PHI = trajectory(s, R, v, angle_deg, F_r, R_c)
+    T, X, Y, PHI = trajectory(s, R, v, angle_deg, F_r, R_c, C_rr)
 
     fig, (top, zoom) = plt.subplots(
         2, 1, figsize=(9, 6), gridspec_kw={"height_ratios": [1, 1.3]}
     )
     fig.suptitle(
         f"h = {s:g} m, v = {v:g} m/s at {angle_deg:g}°, R = {R:g} m, "
-        f"μ = {F_r:g}, e = {R_c:g}",
+        f"μ = {F_r:g}, e = {R_c:g}, C_rr = {C_rr:g}",
         fontsize=10,
     )
 
@@ -228,6 +268,12 @@ def animate(s, R, v, angle_deg, F_r, R_c, result, save_as=None, step=1):
     top.text(result["distance"], max(Y) * 0.92,
              f"  {label}\n  ({result['bounces']} bounces, {result['distance']:.1f} m)",
              color="tab:red", fontsize=8, va="top")
+    # and a line where it comes to rest
+    if math.isfinite(result["rest_distance"]):
+        top.axvline(result["rest_distance"], color="tab:green", ls="--", lw=1)
+        top.text(result["rest_distance"], max(Y) * 0.6,
+                 f"comes to rest  \n{result['rest_distance']:.1f} m  ",
+                 color="tab:green", fontsize=8, va="top", ha="right")
     trail, = top.plot([], [], color="tab:blue", lw=1.5)
     dot, = top.plot([], [], "o", color="tab:blue", ms=6)
     top.set_xlim(0, max(X) * 1.02)
@@ -281,8 +327,10 @@ def main():
     F_r = ask("coefficient of friction of the ground (between 0 and 1)", 0.05, low=0, high=1)
     R_c = ask("coefficient of restitution, e.g. a tennis ball is about 0.75 (between 0 and 1)",
               0.8, low=0, high=1)
+    C_rr = ask("coefficient of rolling resistance, 0 means it never stops (between 0 and 1)",
+               0.05, low=-1e-12, high=1)
 
-    result = simulate(s, R, v, angle_deg, F_r, R_c)
+    result = simulate(s, R, v, angle_deg, F_r, R_c, C_rr)
 
     # print the results
     bounces = result["bounces"]
@@ -307,8 +355,14 @@ def main():
         print(f"It then slides another {result['slide_distance']:.4f} m along the ground "
               f"and rolls at {vx_roll:.4f} m/s")
 
+    if math.isfinite(result["rest_distance"]):
+        print(f"Rolling resistance stops it {result['rest_distance']:.4f} m from the start, "
+              f"after {result['rest_time']:.4f} s")
+    else:
+        print("With no rolling resistance it keeps rolling forever")
+
     print("\nOpening the animation...")
-    animate(s, R, v, angle_deg, F_r, R_c, result)
+    animate(s, R, v, angle_deg, F_r, R_c, C_rr, result)
 
 
 if __name__ == "__main__":

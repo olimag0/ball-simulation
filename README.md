@@ -4,12 +4,13 @@
 
 A Python model of a ball thrown from a height that bounces along rough ground until it starts to roll.
 
-Given the starting height, launch speed and angle, the ball's radius, the coefficient of friction of the ground and the coefficient of restitution, it works out:
+Given the starting height, launch speed and angle, the ball's radius, the coefficient of friction of the ground, the coefficient of restitution and the rolling resistance, it works out:
 
 - the time and distance to the first bounce
 - how the vertical speed decays at each bounce
 - how friction slows the ball and spins it up at each bounce
 - the bounce on which the ball stops skidding and starts to roll, along with its speed, spin and the distance travelled by then
+- where rolling resistance finally brings it to rest
 
 The notebook shows each step symbolically with SymPy before the numbers are substituted, so you can follow the working.
 
@@ -21,7 +22,8 @@ The notebook shows each step symbolically with SymPy before the numbers are subs
 - **Spin:** the ball is a solid sphere with $I = \tfrac{2}{5}mR^2$, so $\Delta\omega = \tfrac{5}{2}\,\mu(1+e)\,v_{y,\text{before}}/R$.
 - **Rolling:** friction stops acting once $v_x = R\omega$, meaning the bottom of the ball no longer skids over the ground. If a bounce has more friction than it needs to get there, angular momentum about the contact point is conserved, which gives $v_x = (5v_x + 2R\omega)/7$.
 - If the bounces die away (below $0.01\ \text{m/s}$) before the ball stops skidding, it slides along the ground under friction $\mu g$ until $v_x = R\omega$.
-- **Assumptions:** no air resistance, no rolling resistance (so once rolling, it keeps rolling), the ball starts with no spin, it is a solid sphere, and each impact is instantaneous.
+- **Coming to rest:** once the bounces have died away and it is rolling, rolling resistance slows it at a constant $C_{rr}\,g$. It stops after $u^2 / (2C_{rr}g)$ metres and $u/(C_{rr}g)$ seconds. With $C_{rr} = 0$ it rolls forever.
+- **Assumptions:** no air resistance, the ball starts with no spin, it is a solid sphere, each impact is instantaneous, and rolling resistance only acts once the ball is on the ground.
 
 ## Typical values in real life
 
@@ -41,6 +43,13 @@ Friction depends a lot on the surface, so treat these as a rough guide only:
 | Grass | 0.3 – 0.5 |
 | Polished wooden floor | 0.2 – 0.4 |
 | Ice | about 0.05 |
+
+Rolling resistance is small and also depends on the surface (again a rough guide):
+
+| Surface | Rolling resistance $C_{rr}$ (rough) |
+|---|---|
+| Hard, smooth floor | 0.001 – 0.01 |
+| Carpet or short grass | 0.02 – 0.1 |
 
 The default $\mu = 0.05$ is low, like ice, so you can watch the spin build up over a few bounces. With realistic values the ball usually stops skidding on its first bounce. Real tennis balls, basketballs and table tennis balls are hollow, which gives $I \approx \tfrac{2}{3}mR^2$ instead of $\tfrac{2}{5}mR^2$. This model treats every ball as solid.
 
@@ -64,7 +73,7 @@ Enter your own values, or press Enter to use the defaults. It prints the results
 jupyter notebook ball_simulation.ipynb
 ```
 
-Both use the same example values: a height of 5 m, a radius of 0.1 m, 10 m/s at 60°, $\mu = 0.05$ and $e = 0.8$. With these values the ball stops skidding on its 2nd bounce, about 19.3 m along.
+Both use the same example values: a height of 5 m, a radius of 0.1 m, 10 m/s at 60°, $\mu = 0.05$, $e = 0.8$ and $C_{rr} = 0.05$. With these values the ball stops skidding on its 2nd bounce, about 19.3 m along, and comes to rest about 62.9 m from the start after 20.2 s.
 
 ## Background
 
