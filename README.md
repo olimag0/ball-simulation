@@ -11,6 +11,7 @@ Given the starting height, launch speed and angle, the ball's radius, the coeffi
 - how friction slows the ball and spins it up at each bounce
 - the bounce on which the ball stops skidding and starts to roll, along with its speed, spin and the distance travelled by then
 - where rolling resistance finally brings it to rest
+- the number of bounces directly from a formula, as a check on the simulation
 
 The notebook shows each step symbolically with SymPy before the numbers are substituted, so you can follow the working.
 
@@ -23,7 +24,27 @@ The notebook shows each step symbolically with SymPy before the numbers are subs
 - **Rolling:** friction stops acting once $v_x = R\omega$, meaning the bottom of the ball no longer skids over the ground. If a bounce has more friction than it needs to get there, angular momentum about the contact point is conserved, which gives $v_x = (5v_x + 2R\omega)/7$.
 - If the bounces die away (below $0.01\ \text{m/s}$) before the ball stops skidding, it slides along the ground under friction $\mu g$ until $v_x = R\omega$.
 - **Coming to rest:** once the bounces have died away and it is rolling, rolling resistance slows it at a constant $C_{rr}\,g$. It stops after $u^2 / (2C_{rr}g)$ metres and $u/(C_{rr}g)$ seconds. With $C_{rr} = 0$ it rolls forever.
-- **Assumptions:** no air resistance, the ball starts with no spin, it is a solid sphere, each impact is instantaneous, and rolling resistance only acts once the ball is on the ground.
+- **Assumptions:** no air resistance (this matters most for a light table tennis ball, which in reality would stop much sooner), the ball starts with no spin, it is a solid sphere, each impact is instantaneous, and rolling resistance only acts once the ball is on the ground.
+
+## How many bounces? A formula
+
+The simulation goes bounce by bounce, but the bounce count also comes straight from a geometric series.
+
+- The ball starts with no spin, so its slip (how fast its bottom skids over the ground) is $u_0 = v_{0x}$.
+- Each bounce lands at $e$ times the speed of the one before, so while the ball skids, bounce $k$ removes $D\,e^{k-1}$ of slip, where $D = \tfrac{7}{2}\mu(1+e)\,v_1$ and $v_1$ is the first impact speed.
+- After $n$ bounces the slip removed is $D\,(1-e^n)/(1-e)$. Setting this $\ge u_0$ and solving for $n$ (dividing by $\ln e < 0$ flips the inequality) gives
+
+$$n = \left\lceil \frac{\ln q}{\ln e} \right\rceil, \qquad q = 1 - \frac{u_0\,(1-e)}{D}$$
+
+- If $q \le 0$, the ball never stops skidding while it bounces, because the series can only ever add up to $D/(1-e)$. It is still skidding when the bounces die away.
+
+`test_formula.py` checks this formula against the simulation for 20,000 random throws, and they agree every time.
+
+## Comparing balls
+
+![Tennis ball, basketball and table tennis ball thrown the same way](compare_balls.png)
+
+`compare_balls.py` throws the three ready-made balls in exactly the same way. The bouncier table tennis ball keeps bouncing for longer. With realistic friction, all three stop skidding on their first bounce.
 
 ## Typical values in real life
 
@@ -65,7 +86,14 @@ pip install -r requirements.txt
 python ball_simulation.py
 ```
 
-Enter your own values, or press Enter to use the defaults. It prints the results and opens the animation.
+Choose a ready-made ball (a tennis ball, basketball or table tennis ball) or enter your own values. Press Enter to use the defaults. It prints the results, checks the bounce count against the formula, and opens the animation.
+
+**The other scripts:**
+
+```bash
+python compare_balls.py     # the three balls on one graph
+python test_formula.py      # formula vs simulation, 20,000 random throws
+```
 
 **Notebook, with the maths step by step:**
 

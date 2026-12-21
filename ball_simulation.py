@@ -22,6 +22,14 @@ from matplotlib.patches import Circle
 
 g = 9.81  # gravity (m/s^2)
 
+# Ready-made balls: radius R (m), restitution e, friction mu, rolling resistance C_rr.
+# e and R come from each sport's official rules; mu and C_rr are rough guesses.
+PRESETS = {
+    "1": ("tennis ball on a hard court",  {"R": 0.0335, "R_c": 0.75, "F_r": 0.6, "C_rr": 0.02}),
+    "2": ("basketball on a wooden floor", {"R": 0.12,   "R_c": 0.77, "F_r": 0.5, "C_rr": 0.01}),
+    "3": ("table tennis ball on a table", {"R": 0.02,   "R_c": 0.9,  "F_r": 0.3, "C_rr": 0.01}),
+}
+
 
 def ask(prompt, default, low=None, high=None):
     """Ask for a number; pressing Enter uses the default."""
@@ -66,6 +74,48 @@ def bounce(vx, omega, vy_before, R, F_r, R_c):
         omega = omega + 2.5 * F_r * J / R
 
     return vx, omega
+
+
+def predicted_bounces(s, R, v, angle_deg, F_r, R_c):
+    """
+    The number of bounces before it stops skidding, straight from a formula
+    (no loop over bounces). Returns (bounces, True) if it stops skidding, or
+    (bounces, False) if the bounces die away first.
+
+    The slip starts at u0 = v_x (no spin). While it skids, bounce k removes
+    7/2 mu (1 + e) v1 e^(k-1) of slip, where v1 is the first impact speed,
+    because each bounce lands at e times the speed of the one before.
+    So after n bounces the total removed is a geometric series:
+
+        D (1 - e^n) / (1 - e),   with D = 7/2 mu (1 + e) v1
+
+    It stops skidding on the first n where this is at least u0, i.e.
+
+        e^n <= q,   q = 1 - u0 (1 - e) / D,   so   n = ceil( ln q / ln e ).
+
+    If q <= 0 even infinitely many bounces can't remove all the slip.
+    """
+    a_rad = math.radians(angle_deg)
+    u0 = v * math.cos(a_rad)
+    v1 = math.sqrt((v * math.sin(a_rad))**2 + 2 * g * s)
+    D = 3.5 * F_r * (1 + R_c) * v1
+
+    # the simulation stops counting once the bounces drop below 0.01 m/s:
+    # the first n with v1 e^n < 0.01
+    if v1 > 0.01:
+        n_die = math.floor(math.log(0.01 / v1) / math.log(R_c)) + 1
+    else:
+        n_die = 1
+
+    if u0 == 0:
+        return 1, True  # no slip to remove
+    q = 1 - u0 * (1 - R_c) / D if D > 0 else -1
+    if q <= 0:
+        return n_die, False  # never stops skidding while bouncing
+    n = max(1, math.ceil(math.log(q) / math.log(R_c)))
+    if n > n_die:
+        return n_die, False  # the bounces die away first
+    return n, True
 
 
 def simulate(s, R, v, angle_deg, F_r, R_c, C_rr):
@@ -260,31 +310,35 @@ def animate(s, R, v, angle_deg, F_r, R_c, C_rr, result, save_as=None, step=1):
         fontsize=10,
     )
 
-    # top panel: the whole path, with a line where it stops sliding
-    top.plot(X, Y, color="lightgrey", lw=1)
+    # top panel: the whole path of the bottom of the ball, so bounces touch the ground
+    Yb = [y - R for y in Y]
+    top.plot(X, Yb, color="lightgrey", lw=1)
     top.axhline(0, color="black", lw=1)
     top.axvline(result["distance"], color="tab:red", ls="--", lw=1)
     label = "stops skidding (spin matches speed, v_x = Rω)" if result["condition1"] else "bounces die away"
-    top.text(result["distance"], max(Y) * 0.92,
-             f"  {label}\n  ({result['bounces']} bounces, {result['distance']:.1f} m)",
+    top.text(result["distance"], max(Yb) * 0.92,
+             f"  {label}\n  ({result['bounces']} bounce{'' if result['bounces'] == 1 else 's'}, "
+             f"{result['distance']:.1f} m)",
              color="tab:red", fontsize=8, va="top")
     # and a line where it comes to rest
     if math.isfinite(result["rest_distance"]):
         top.axvline(result["rest_distance"], color="tab:green", ls="--", lw=1)
-        top.text(result["rest_distance"], max(Y) * 0.6,
+        top.text(result["rest_distance"], max(Yb) * 0.6,
                  f"comes to rest  \n{result['rest_distance']:.1f} m  ",
                  color="tab:green", fontsize=8, va="top", ha="right")
     trail, = top.plot([], [], color="tab:blue", lw=1.5)
     dot, = top.plot([], [], "o", color="tab:blue", ms=6)
     top.set_xlim(0, max(X) * 1.02)
-    top.set_ylim(0, max(Y) * 1.1)
+    top.set_ylim(0, max(max(Yb) * 1.1, 0.1))
     top.set_xlabel("x (m)")
     top.set_ylabel("height (m)")
 
     # bottom panel: a window around the ball, drawn to scale,
     # with a white line on the ball so you can see it spin
-    width = max(12 * R, 1.0)
-    height = width * 0.45
+    # about 12 ball-widths, but never more than a third of the whole path
+    # (and always at least wide enough to fit the ball)
+    width = max(4 * R, min(max(12 * R, 1.0), max(X) / 3))
+    height = max(width * 0.45, 2.6 * R)  # tall enough to fit the ball
     zoom.axhline(0, color="black", lw=2)
     zoom.set_aspect("equal")
     zoom.set_xlabel("close-up, following the ball")
@@ -298,8 +352,8 @@ def animate(s, R, v, angle_deg, F_r, R_c, C_rr, result, save_as=None, step=1):
     def frame(i):
         # move everything to where the ball is at frame i
         x, y, phi = X[i], Y[i], PHI[i]
-        trail.set_data(X[: i + 1], Y[: i + 1])
-        dot.set_data([x], [y])
+        trail.set_data(X[: i + 1], Yb[: i + 1])
+        dot.set_data([x], [Yb[i]])
         ball.center = (x, y)
         spoke.set_data([x, x + R * math.cos(phi)], [y, y + R * math.sin(phi)])
         zoom.set_xlim(x - width / 2, x + width / 2)
@@ -320,15 +374,34 @@ def animate(s, R, v, angle_deg, F_r, R_c, C_rr, result, save_as=None, step=1):
 
 def main():
     print("Ball Simulation (press Enter to use the value in brackets)\n")
+
+    # choose a ready-made ball, or type in your own values
+    print("Choose a ball:")
+    for key, (name, _) in PRESETS.items():
+        print(f"  {key}: {name}")
+    print("  4: your own values (Enter = the example from the README)")
+    choice = input("ball [4]: ").strip() or "4"
+
     s = ask("starting height (m)", 5.0, low=-1e-12)
-    R = ask("radius of ball (m)", 0.1, low=0)
     v = ask("starting velocity (m/s)", 10.0, low=0)
     angle_deg = ask("angle thrown at, up from the horizontal (deg)", 60.0, low=0, high=90)
-    F_r = ask("coefficient of friction of the ground (between 0 and 1)", 0.05, low=0, high=1)
-    R_c = ask("coefficient of restitution, e.g. a tennis ball is about 0.75 (between 0 and 1)",
-              0.8, low=0, high=1)
-    C_rr = ask("coefficient of rolling resistance, 0 means it never stops (between 0 and 1)",
-               0.05, low=-1e-12, high=1)
+
+    if choice in PRESETS:
+        name, values = PRESETS[choice]
+        R, R_c, F_r, C_rr = values["R"], values["R_c"], values["F_r"], values["C_rr"]
+        print(f"Using a {name}: R = {R} m, e = {R_c}, mu = {F_r}, C_rr = {C_rr}")
+    else:
+        R = ask("radius of ball (m)", 0.1, low=0)
+        # a radius over 1 m is a ball more than 2 m across: check it was meant
+        while R > 1:
+            if input(f"That's a ball {2 * R:g} m across. Are you sure? (y/n): ").strip().lower() == "y":
+                break
+            R = ask("radius of ball (m)", 0.1, low=0)
+        F_r = ask("coefficient of friction of the ground (between 0 and 1)", 0.05, low=0, high=1)
+        R_c = ask("coefficient of restitution, e.g. a tennis ball is about 0.75 (between 0 and 1)",
+                  0.8, low=0, high=1)
+        C_rr = ask("coefficient of rolling resistance, 0 means it never stops (between 0 and 1)",
+                   0.05, low=-1e-12, high=1)
 
     result = simulate(s, R, v, angle_deg, F_r, R_c, C_rr)
 
@@ -354,6 +427,11 @@ def main():
         print("The bounces died away (vertical velocity less than 0.01 m/s) before it stopped sliding")
         print(f"It then slides another {result['slide_distance']:.4f} m along the ground "
               f"and rolls at {vx_roll:.4f} m/s")
+
+    # check the bounce count against the formula (no loop needed)
+    n_formula, rolls = predicted_bounces(s, R, v, angle_deg, F_r, R_c)
+    agree = "agrees" if (n_formula, rolls) == (result["bounces"], result["condition1"]) else "DISAGREES"
+    print(f"Formula predicts {n_formula} bounce{'' if n_formula == 1 else 's'} ({agree} with the simulation)")
 
     if math.isfinite(result["rest_distance"]):
         print(f"Rolling resistance stops it {result['rest_distance']:.4f} m from the start, "
