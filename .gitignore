@@ -1,0 +1,9 @@
+# Jupyter / Python
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local copies kept off GitHub
+bouncing_balls_draft.ipynb
+bouncing_balls_original.ipynb
