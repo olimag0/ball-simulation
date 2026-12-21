@@ -29,3 +29,6 @@ for _ in range(20000):
         print("Mismatch:", s, R, v, angle_deg, F_r, R_c, formula, result["bounces"])
 
 print(f"{mismatches} mismatches out of 20000 random throws")
+
+# fail loudly if the formula and the simulation ever disagree
+assert mismatches == 0, f"{mismatches} throws where the formula and simulation disagree"

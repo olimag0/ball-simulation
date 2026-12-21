@@ -38,13 +38,13 @@ $$n = \left\lceil \frac{\ln q}{\ln e} \right\rceil, \qquad q = 1 - \frac{u_0\,(1
 
 - If $q \le 0$, the ball never stops skidding while it bounces, because the series can only ever add up to $D/(1-e)$. It is still skidding when the bounces die away.
 
-`test_formula.py` checks this formula against the simulation for 20,000 random throws, and they agree every time.
+`test_formula.py` checks this formula against the simulation for 20,000 random throws, and they agree every time. The test fails if any throw disagrees.
 
 ## Comparing balls
 
 ![Tennis ball, basketball and table tennis ball thrown the same way](compare_balls.png)
 
-`compare_balls.py` throws the three ready-made balls in exactly the same way. The bouncier table tennis ball keeps bouncing for longer. With realistic friction, all three stop skidding on their first bounce.
+`compare_balls.py` throws the three ready-made balls in exactly the same way. The bouncier table tennis ball keeps bouncing for longer. With realistic friction, all three stop skidding on their first bounce. The rolling distances are much longer than real life because the model has no air resistance.
 
 ## Typical values in real life
 
@@ -105,4 +105,4 @@ Both use the same example values: a height of 5 m, a radius of 0.1 m, 10 m/s at 
 
 ## Background
 
-Originally written for a group project at Cardiff University (2025).
+Originally written for a group project of four at Cardiff University (2025). I wrote all of the code myself.
