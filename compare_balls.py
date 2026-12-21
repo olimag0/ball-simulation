@@ -35,7 +35,8 @@ for name, p in PRESETS.values():
 ax.axhline(0, color="black", lw=1)
 ax.set_xlabel("x (m)")
 ax.set_ylabel("height (m)")
-ax.set_title(f"Three balls thrown from {s:g} m at {v:g} m/s, {angle_deg:g}° up")
+ax.set_title(f"Three balls thrown from {s:g} m at {v:g} m/s, {angle_deg:g}° up "
+             "(no air resistance, so they roll much further than real balls would)")
 ax.legend(fontsize=8)
 fig.tight_layout()
 
